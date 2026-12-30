@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>NO SOFT WORDS</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="remote locked">
+<div id="lock">
+  <form>
+    <h1>NO SOFT <span>WORDS</span></h1>
+    <input type="password" name="password" placeholder="Wachtwoord" autocomplete="current-password" required>
+    <label class="remember"><input type="checkbox" name="remember"> Onthoud op dit toestel</label>
+    <button class="primary">Openen</button>
+    <p id="lockError" role="alert"></p>
+  </form>
+</div>
+
+<header>
+  <h1>NO SOFT <span>WORDS</span></h1>
+  <div class="head-right">
+    <label class="switch"><input type="checkbox" id="auto"><i></i>Automatisch posten</label>
+    <span id="synced" class="muted"></span>
+    <button id="sync">Ververs</button>
+    <button id="openSettings">Instellingen</button>
+  </div>
+</header>
+<main>
+  <div id="notice"></div>
+  <section class="cards" id="cards"></section>
+
+  <section class="panel" id="drop">
+    <div class="drop-zone" tabindex="0" role="button">
+      <strong>Sleep hier je afgewerkte clips</strong>
+      <span class="muted">of klik om te kiezen (.mp4). Volgende vrije plek: <b id="next"></b></span>
+      <input type="file" id="file" accept="video/mp4" multiple hidden>
+    </div>
+    <div id="pending"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Tijdlijn</h2><div class="tabs" id="range"><button data-r="next" class="on">Gepland</button><button data-r="past">Gepost</button></div></div>
+    <div id="timeline"></div>
+  </section>
+
+  <section class="grid2">
+    <div class="panel wide"><div class="panel-head"><h2>Views per postdag</h2><div class="legend" id="legend"></div></div><div id="daily"></div></div>
+    <div class="panel"><h2>Gemiddelde views per tijdstip</h2><div id="bySlot"></div></div>
+    <div class="panel"><h2>Gemiddelde views per spreker</h2><div id="bySpeaker"></div></div>
+    <div class="panel wide"><h2>Beste clips</h2><div id="best"></div></div>
+    <div class="panel wide"><h2>Logboek</h2><div id="log"></div></div>
+  </section>
+</main>
+
+<dialog id="settings">
+  <form method="dialog">
+    <h2>Instellingen</h2>
+    <p class="muted">Sleutels blijven alleen op deze pc (<code>dashboard\data\config.json</code>). Een leeg veld verandert niets.</p>
+    <label>Buffer API-sleutel <em id="okBuffer"></em><input type="password" name="bufferKey" autocomplete="off"></label>
+    <small><a href="https://publish.buffer.com/settings/api" target="_blank" rel="noreferrer">Buffer &gt; Settings &gt; API</a>: rechten posts:read, posts:write, account, assets:read, assets:write, insights.</small>
+    <label>Google client-ID <em id="okGoogle"></em><input type="password" name="googleClientId" autocomplete="off"></label>
+    <label>Google client-secret<input type="password" name="googleClientSecret" autocomplete="off"></label>
+    <small id="redirectHelp"></small>
+    <a class="button" id="connectYt" href="/oauth/start">Koppel YouTube</a>
+    <label>Instagram-token (optioneel, voor volgers) <em id="okInsta"></em><input type="password" name="instagramToken" autocomplete="off"></label>
+    <label>Wachtwoord voor je gsm (min. 12 tekens) <em id="okPhone"></em><input type="password" name="phonePassword" autocomplete="new-password" minlength="12"></label>
+    <small>Gsm-link: <a href="https://milandevlieger.github.io/nosoftwords-dashboard/" target="_blank" rel="noreferrer">milandevlieger.github.io/nosoftwords-dashboard</a> (alleen bekijken).</small>
+    <div class="row"><button value="save" class="primary">Bewaar</button><button value="cancel">Sluit</button></div>
+  </form>
+</dialog>
+
+<div id="tip" hidden></div>
+<script src="remote.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -163,7 +163,7 @@ function pending() {
 
 function render() {
   $('#auto').checked = S.settings.autoPost;
-  $('#synced').textContent = S.sync.last ? `bijgewerkt ${time(S.sync.last)}` : '';
+  $('#synced').textContent = S.sync.last ? `bijgewerkt ${day(S.sync.last)} ${time(S.sync.last)}` : '';
   $('#next').textContent = `${day(S.nextSlot)} ${time(S.nextSlot)}`;
   const missing = [!S.settings.buffer && 'Buffer-sleutel (TikTok en Instagram)', !S.settings.youtube && 'YouTube-koppeling'].filter(Boolean);
   $('#notice').textContent = missing.length ? `Nog te doen in Instellingen: ${missing.join(' en ')}.`

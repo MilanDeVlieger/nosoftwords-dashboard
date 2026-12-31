@@ -215,7 +215,7 @@ function pending(force) {
   $('#planAll').hidden = !S.unplanned.length;
   box.innerHTML = paginate('clips', list, '#pendingPager', 'clips').map((c) => {
     const [speaker] = split(c.name);
-    return `<div class="clip" data-name="${esc(c.name)}">${thumb(c.name)}<div><h3>${esc(c.title.replace(/ \| [^|]*$/, ''))}</h3><span>${esc(speaker)}${c.written ? '' : ' (standaardtekst, pas nog aan)'}</span></div>
+    return `<div class="clip" data-name="${esc(c.name)}">${thumb(c.name)}<div><h3>${esc(c.title.replace(/ \| [^|]*$/, ''))}</h3><span>${esc(speaker)}${c.twin ? ' (andere versie al gepland)' : c.written ? '' : ' (standaardtekst, pas nog aan)'}</span></div>
       <button data-edit aria-expanded="false">Aanpassen</button><button class="primary" data-plan>Inplannen</button>
       <div class="edit" hidden>
         <label>YouTube-titel<input name="title" maxlength="100" value="${esc(c.title)}"></label>
@@ -288,8 +288,10 @@ document.addEventListener('click', async (e) => {
     $('#player video').play().catch(() => {});
   } else if ('plan' in b.dataset) {
     const slot = row.querySelector('[name=slot]').value;
+    const twin = S.unplanned.find((c) => c.name === row.dataset.name)?.twin;
+    if (twin && !confirm(`Een andere versie is al gepland of gepost: "${twin}". Toch nog eens inplannen?`)) return;
     b.disabled = true;
-    act(api('/api/enqueue', { name: row.dataset.name, title: row.querySelector('[name=title]').value, caption: row.querySelector('[name=caption]').value, slot: slot ? new Date(slot).toISOString() : null }));
+    act(api('/api/enqueue', { name: row.dataset.name, again: Boolean(twin), title: row.querySelector('[name=title]').value, caption: row.querySelector('[name=caption]').value, slot: slot ? new Date(slot).toISOString() : null }));
   } else if ('edit' in b.dataset) {
     const box = row.querySelector('.edit');
     box.hidden = !box.hidden;
@@ -303,9 +305,11 @@ document.addEventListener('click', async (e) => {
     window.scrollTo({ top: block.getBoundingClientRect().top + scrollY - ($('.topbar').offsetHeight + 12) });
     $(`${key === 'clips' ? '#pendingPager' : '#timelinePager'} [aria-current]`)?.focus({ preventScroll: true });
   } else if ('all' in b.dataset) {
-    if (!confirm(`${S.unplanned.length} clips inplannen op de volgende vrije plekken?`)) return;
+    const fresh = S.unplanned.filter((c) => !c.twin); // andere versies van geplande clips niet
+    if (!fresh.length) return toast('Er is niets nieuws om in te plannen.');
+    if (!confirm(`${fresh.length} clips inplannen op de volgende vrije plekken?`)) return;
     b.disabled = true;
-    act((async () => { for (const c of [...S.unplanned]) await api('/api/enqueue', { name: c.name }); })()).then(() => { b.disabled = false; });
+    act((async () => { for (const c of fresh) await api('/api/enqueue', { name: c.name }); })()).then(() => { b.disabled = false; });
   } else if (b.dataset.remove) {
     if (confirm('Uit de wachtrij halen? De film gaat terug naar afgewerkt.')) act(api('/api/remove', { id: b.dataset.remove }));
   } else if (b.dataset.retry) act(api('/api/retry', { id: b.dataset.retry }));

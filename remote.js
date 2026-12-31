@@ -37,6 +37,12 @@
     return decrypt(box, key);
   };
 
+  // Voorbeeldbeelden: een keer per bezoek ophalen.
+  window.nswThumbs = async () => {
+    const res = await fetch('thumbs.json', { cache: 'no-cache' });
+    return res.ok ? decrypt(await res.json(), key) : {};
+  };
+
   (async () => {
     const saved = await store();
     if (!saved) return;

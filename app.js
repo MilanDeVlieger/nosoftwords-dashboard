@@ -219,7 +219,7 @@ function pending(force) {
       <button data-edit aria-expanded="false">Aanpassen</button><button class="primary" data-plan>Inplannen</button>
       <div class="edit" hidden>
         <label>YouTube-titel<input name="title" maxlength="100" value="${esc(c.title)}"></label>
-        <label>Tekst voor TikTok en Instagram (YouTube krijgt "Speaker: ${esc(speaker)}" in plaats van de vraag)<textarea name="caption" rows="6">${esc(c.caption)}</textarea></label>
+        <label>Tekst voor TikTok en Instagram (YouTube krijgt "Speaker: ${esc(speaker)}" in plaats van de vraag)<textarea name="caption" rows="9">${esc(c.caption)}</textarea></label>
         <label>Tijdstip (leeg = eerste vrije plek)<input type="datetime-local" name="slot"></label>
       </div></div>`;
   }).join('') || `<p>${query ? 'Geen clip gevonden met die zoekterm.' : 'Alles is ingepland. Sleep hierboven nieuwe clips in het vak.'}</p>`;

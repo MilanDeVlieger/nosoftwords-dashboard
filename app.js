@@ -14,6 +14,14 @@ const REMOTE = Boolean(window.nswLoad);
 // "Spreker - Titel" uit elkaar halen
 const split = (name) => { const i = name.indexOf(' - '); return i < 0 ? ['', name] : [name.slice(0, i), name.slice(i + 3)]; };
 
+// Voorbeeldbeeld van een film; op de pc opent een klik de video.
+let thumbs = null;
+function thumb(name) {
+  if (!name) return '<span class="thumb"></span>';
+  if (REMOTE) return thumbs?.[name] ? `<span class="thumb"><img src="data:image/webp;base64,${thumbs[name]}" alt=""></span>` : '<span class="thumb"></span>';
+  return `<button class="thumb" data-play="${esc(name)}" aria-label="Bekijk ${esc(name)}"><img src="/media/thumb?name=${encodeURIComponent(name)}" alt="" loading="lazy"></button>`;
+}
+
 let toastTimer;
 function toast(message) {
   $('#toast').textContent = message === 'Failed to fetch' ? 'Het dashboard op de pc draait niet. Start start.cmd.' : message;
@@ -139,7 +147,7 @@ function nextUp() {
   const [speaker, title] = split(first.name);
   $('#nextUp').innerHTML = `<div class="next">
     <div class="next-time"><b>${time(first.at)}</b><span>${day(first.at)}</span><span>${countdown(first.at)}</span></div>
-    <div class="next-main"><p>${esc(speaker || 'Volgende video')}</p><h2>${esc(title)}</h2></div>
+    ${thumb(first.item?.name)}<div class="next-main"><p>${esc(speaker || 'Volgende video')}</p><h2>${esc(title)}</h2></div>
     ${rest.length ? `<ol aria-label="Daarna">${rest.slice(0, 4).map((s) => `<li><b>${fmt(s.at, { weekday: 'short' })} ${time(s.at)}</b><span title="${esc(s.name)}">${esc(split(s.name)[1])}</span></li>`).join('')}</ol>` : ''}</div>`;
 }
 
@@ -160,7 +168,7 @@ function renderTimeline() {
     const failed = item && Object.values(item.platforms).some((p) => p.state === 'fout');
     const removable = item?.source === 'dashboard' && Object.values(item.platforms).every((p) => p.state === 'wacht' || p.state === 'fout');
     const [speaker, title] = split(s.name);
-    return `<div class="slot"><time>${time(s.at)}</time><div><strong>${esc(title)}</strong><span class="muted">${esc(speaker)}</span></div><div class="chips">${chips}
+    return `<div class="slot"><time>${time(s.at)}</time>${thumb(s.item?.name)}<div><strong>${esc(title)}</strong><span class="muted">${esc(speaker)}</span></div><div class="chips">${chips}
       ${failed ? `<button data-retry="${item.id}">Opnieuw</button>` : ''}${removable ? `<button data-remove="${item.id}">Verwijder</button>` : ''}</div></div>`;
   }).join('')}</div></div>`).join('') || `<p>${range === 'next' ? 'Er staat niets gepland. Kies clips bij het tabblad Clips.' : 'Nog niets gepost.'}</p>`;
 }
@@ -203,15 +211,15 @@ function pending(force) {
   const box = $('#pending');
   if (!force && box.querySelector('.edit:not([hidden])')) return; // niet overschrijven tijdens aanpassen
   const query = $('#search').value.trim().toLowerCase();
-  const list = S.unplanned.filter((c) => c.name.toLowerCase().includes(query));
+  const list = S.unplanned.filter((c) => `${c.name} ${c.title}`.toLowerCase().includes(query));
   $('#planAll').hidden = !S.unplanned.length;
   box.innerHTML = paginate('clips', list, '#pendingPager', 'clips').map((c) => {
-    const [speaker, title] = split(c.name);
-    return `<div class="clip" data-name="${esc(c.name)}"><div><h3>${esc(title)}</h3><span>${esc(speaker)}</span></div>
+    const [speaker] = split(c.name);
+    return `<div class="clip" data-name="${esc(c.name)}">${thumb(c.name)}<div><h3>${esc(c.title.replace(/ \| [^|]*$/, ''))}</h3><span>${esc(speaker)}${c.written ? '' : ' (standaardtekst, pas nog aan)'}</span></div>
       <button data-edit aria-expanded="false">Aanpassen</button><button class="primary" data-plan>Inplannen</button>
       <div class="edit" hidden>
         <label>YouTube-titel<input name="title" maxlength="100" value="${esc(c.title)}"></label>
-        <label>Beschrijving<textarea name="caption" rows="6">${esc(c.caption)}</textarea></label>
+        <label>Tekst voor TikTok en Instagram (YouTube krijgt "Speaker: ${esc(speaker)}" in plaats van de vraag)<textarea name="caption" rows="6">${esc(c.caption)}</textarea></label>
         <label>Tijdstip (leeg = eerste vrije plek)<input type="datetime-local" name="slot"></label>
       </div></div>`;
   }).join('') || `<p>${query ? 'Geen clip gevonden met die zoekterm.' : 'Alles is ingepland. Sleep hierboven nieuwe clips in het vak.'}</p>`;
@@ -245,6 +253,7 @@ function render(force) {
 const load = async (force) => {
   try { S = REMOTE ? await window.nswLoad() : await api('/api/state'); } catch (e) { toast(e.message); return; }
   render(force === true);
+  if (REMOTE && !thumbs) { thumbs = {}; window.nswThumbs().then((t) => { thumbs = t; render(true); }).catch(() => {}); }
 };
 
 async function upload(files) {
@@ -272,7 +281,12 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   const row = b.closest('.clip');
-  if ('plan' in b.dataset) {
+  if (b.dataset.play) {
+    $('#playerTitle').textContent = b.dataset.play;
+    $('#player video').src = `/media/video?name=${encodeURIComponent(b.dataset.play)}`;
+    $('#player').showModal();
+    $('#player video').play().catch(() => {});
+  } else if ('plan' in b.dataset) {
     const slot = row.querySelector('[name=slot]').value;
     b.disabled = true;
     act(api('/api/enqueue', { name: row.dataset.name, title: row.querySelector('[name=title]').value, caption: row.querySelector('[name=caption]').value, slot: slot ? new Date(slot).toISOString() : null }));
@@ -321,6 +335,7 @@ $('#auto').onchange = (e) => {
   act(api('/api/settings', { autoPost: e.target.checked }));
 };
 $('#sync').onclick = async () => { $('#sync').disabled = true; await act(api('/api/sync', {})); $('#sync').disabled = false; };
+$('#player').onclose = () => { const v = $('#player video'); v.pause(); v.removeAttribute('src'); v.load(); };
 $('#openSettings').onclick = () => $('#settings').showModal();
 $('#settings form').onsubmit = (e) => {
   if (e.submitter.value === 'save') act(api('/api/settings', Object.fromEntries(new FormData(e.target))));

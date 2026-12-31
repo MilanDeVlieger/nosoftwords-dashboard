@@ -6,7 +6,35 @@ const fmt = (d, o) => new Intl.DateTimeFormat('nl-BE', { timeZone: 'Europe/Bruss
 const time = (d) => fmt(d, { hour: '2-digit', minute: '2-digit' });
 const day = (d) => fmt(d, { weekday: 'short', day: 'numeric', month: 'short' });
 const sum = (list, key) => list.reduce((a, x) => a + (x[key] || 0), 0);
+const PER_PAGE = { clips: 10, days: 7 };
+const page = { clips: 1, days: 1 };
 let S, range = 'next';
+
+const REMOTE = Boolean(window.nswLoad);
+// "Spreker - Titel" uit elkaar halen
+const split = (name) => { const i = name.indexOf(' - '); return i < 0 ? ['', name] : [name.slice(0, i), name.slice(i + 3)]; };
+
+let toastTimer;
+function toast(message) {
+  $('#toast').textContent = message === 'Failed to fetch' ? 'Het dashboard op de pc draait niet. Start start.cmd.' : message;
+  $('#toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 7000);
+}
+
+// Paginabalk: geeft het stuk van de lijst voor deze pagina en tekent de knoppen.
+function paginate(key, list, target, noun) {
+  const size = PER_PAGE[key], pages = Math.max(1, Math.ceil(list.length / size));
+  page[key] = Math.min(page[key], pages);
+  const now = page[key], from = (now - 1) * size;
+  const shown = [...new Set([1, now - 1, now, now + 1, pages])].filter((n) => n >= 1 && n <= pages);
+  const button = (n, label, extra = '') => `<button data-page="${key}:${n}" ${extra}>${label}</button>`;
+  $(target).innerHTML = pages < 2 ? '' : `<nav class="pager" aria-label="Pagina's"><span>${from + 1}–${Math.min(from + size, list.length)} van ${list.length} ${noun}</span><div>
+    ${button(now - 1, '←', `aria-label="Vorige pagina" ${now === 1 ? 'disabled' : ''}`)}
+    ${shown.map((n, i) => (i && n - shown[i - 1] > 1 ? '<i>…</i>' : '') + button(n, n, `aria-label="Pagina ${n}" ${n === now ? 'aria-current="page"' : ''}`)).join('')}
+    ${button(now + 1, '→', `aria-label="Volgende pagina" ${now === pages ? 'disabled' : ''}`)}</div></nav>`;
+  return list.slice(from, from + size);
+}
 
 async function api(path, body, raw) {
   const res = await fetch(path, body === undefined ? {} : {
@@ -16,7 +44,7 @@ async function api(path, body, raw) {
   if (!res.ok) throw new Error(json.error);
   return json;
 }
-const act = (p) => p.then(load).catch((e) => { alert(e.message); load(); });
+const act = (p) => p.catch((e) => toast(e.message)).then(() => load(true));
 
 // Een rij per geposte/geplande video per platform, met cijfers.
 function posts() {
@@ -81,43 +109,65 @@ function cards() {
       ['Engagement', rate == null || !isFinite(rate) ? '–' : `${rate.toFixed(1).replace('.', ',')}%`],
     ];
     const manual = key !== 'youtube' && !(key === 'instagram' && S.settings.instagram);
+    const planned = list.filter((p) => p.state === 'gepland').length;
     const note = key === 'youtube'
-      ? (S.settings.youtube ? (S.youtube.analytics?.error ? `Dislikes niet beschikbaar: ${esc(S.youtube.analytics.error)}` : 'Dislikes komen ~2 dagen later binnen.') : 'Nog niet gekoppeld: enkel clips die via Buffer gingen, zonder dislikes.')
-      : `${label} heeft geen dislikes. ${list.filter((p) => p.state === 'gepland').length}/10 gepland in Buffer.`;
+      ? (S.settings.youtube ? `${planned} gepland. ${S.youtube.analytics?.error ? `Dislikes niet beschikbaar: ${esc(S.youtube.analytics.error)}` : 'Dislikes lopen ongeveer 2 dagen achter.'}` : 'Nog niet gekoppeld: alleen clips die via Buffer gingen.')
+      : `${planned} van 10 plekken in Buffer gevuld. ${label} toont geen dislikes.`;
     return `<article class="card" style="--c:var(--${key})">
-      <h2>${label}<span class="muted">${online.length} posts</span></h2>
-      <div class="hero">${num(views)}</div><span class="muted">views</span>
-      <div class="stats">${stats.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>
-      <div class="followers"><span><span class="muted">Volgers </span><b class="hero" style="font-size:24px">${num(followers)}</b>${growth ? ` <span class="muted">${growth > 0 ? '+' : ''}${growth}</span>` : ''}</span>
-      ${manual ? `<input type="number" min="0" data-followers="${key}" placeholder="vul in" aria-label="Volgers ${label}">` : ''}</div>
+      <h2>${label}</h2>
+      <div class="card-main"><div><b>${num(views)}</b><span>views</span></div>
+        <div><b>${num(followers)}</b><span>volgers${growth ? ` (${growth > 0 ? '+' : ''}${growth})` : ''}</span>
+        ${manual ? `<input type="number" min="0" data-followers="${key}" placeholder="Vul aantal in" aria-label="Volgers ${label}">` : ''}</div></div>
+      <div class="stats">${stats.map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>
       <small>${note}</small></article>`;
   }).join('');
+}
+
+function countdown(at) {
+  const min = Math.max(0, Math.round((Date.parse(at) - Date.now()) / 60e3));
+  if (min < 60) return `over ${min} min`;
+  if (min < 48 * 60) return `over ${Math.floor(min / 60)} u ${min % 60} min`;
+  return `over ${Math.floor(min / 1440)} dagen`;
+}
+
+function nextUp() {
+  const [first, ...rest] = timeline().filter((s) => Date.parse(s.at) > Date.now()).sort((a, b) => a.at.localeCompare(b.at));
+  if (!first) {
+    $('#nextUp').innerHTML = '<div class="next"><div class="next-main"><h2>Er staat niets gepland</h2><p><a href="#clips">Kies clips om in te plannen</a></p></div></div>';
+    return;
+  }
+  const [speaker, title] = split(first.name);
+  $('#nextUp').innerHTML = `<div class="next">
+    <div class="next-time"><b>${time(first.at)}</b><span>${day(first.at)}</span><span>${countdown(first.at)}</span></div>
+    <div class="next-main"><p>${esc(speaker || 'Volgende video')}</p><h2>${esc(title)}</h2></div>
+    ${rest.length ? `<ol aria-label="Daarna">${rest.slice(0, 4).map((s) => `<li><b>${fmt(s.at, { weekday: 'short' })} ${time(s.at)}</b><span title="${esc(s.name)}">${esc(split(s.name)[1])}</span></li>`).join('')}</ol>` : ''}</div>`;
 }
 
 function renderTimeline() {
   const now = Date.now();
   const slots = timeline().filter((s) => (range === 'next' ? Date.parse(s.at) > now - 30 * 60e3 : Date.parse(s.at) <= now))
     .sort((a, b) => (range === 'next' ? 1 : -1) * a.at.localeCompare(b.at));
-  const days = Map.groupBy(slots, (s) => day(s.at));
-  $('#timeline').innerHTML = [...days].map(([d, list]) => `<div class="day"><b>${d}</b><div class="slots">${list.map((s) => {
+  const days = paginate('days', [...Map.groupBy(slots, (s) => day(s.at))], '#timelinePager', 'dagen');
+  $('#timeline').innerHTML = days.map(([d, list]) => `<div class="day"><h3>${d}</h3><div>${list.map((s) => {
     const chips = PLATFORMS.map(([key, label, short]) => {
       const p = s.p[key];
-      if (!p) return `<span class="chip off" style="--c:var(--line)">${short} niet gepland</span>`;
+      if (!p) return `<span class="chip wait" style="--c:var(--line)">${short} niet gepland</span>`;
       const moved = p.at && Math.abs(Date.parse(p.at) - Date.parse(s.at)) > 10 * 60e3 ? ` (${day(p.at)} ${time(p.at)})` : '';
-      const text = p.state === 'online' ? (p.views != null ? `${num(p.views)} views` : 'gepost') : p.state === 'wacht' ? 'wacht' : p.state === 'bezig' ? 'controleren' : p.state;
-      return `<span class="chip ${p.state === 'fout' ? 'fout' : p.state === 'wacht' || p.state === 'bezig' ? 'off' : ''}" style="--c:var(--${key})" title="${esc(label)}: ${esc(p.error || p.state)}">${short} ${text}${moved}</span>`;
+      const text = p.state === 'online' ? (p.views != null ? num(p.views) : 'gepost') : p.state === 'wacht' ? 'wacht' : p.state === 'bezig' ? 'controleren' : p.state;
+      return `<span class="chip ${p.state === 'fout' ? 'fout' : p.state === 'wacht' || p.state === 'bezig' ? 'wait' : ''}" style="--c:var(--${key})" title="${esc(label)}: ${esc(p.error || (p.state === 'online' ? `${text} views` : p.state))}">${short} ${text}${moved}</span>`;
     }).join('');
     const item = s.item;
     const failed = item && Object.values(item.platforms).some((p) => p.state === 'fout');
     const removable = item?.source === 'dashboard' && Object.values(item.platforms).every((p) => p.state === 'wacht' || p.state === 'fout');
-    return `<div class="slot"><span class="time">${time(s.at)}</span><span class="name" title="${esc(s.name)}">${esc(s.name)}</span><div class="chips">${chips}
-      ${failed ? `<button data-retry="${item.id}">opnieuw</button>` : ''}${removable ? `<button data-remove="${item.id}">verwijder</button>` : ''}</div></div>`;
-  }).join('')}</div></div>`).join('') || `<p class="muted">${range === 'next' ? 'Niets gepland. Sleep hierboven clips in het vak.' : 'Nog niets gepost.'}</p>`;
+    const [speaker, title] = split(s.name);
+    return `<div class="slot"><time>${time(s.at)}</time><div><strong>${esc(title)}</strong><span class="muted">${esc(speaker)}</span></div><div class="chips">${chips}
+      ${failed ? `<button data-retry="${item.id}">Opnieuw</button>` : ''}${removable ? `<button data-remove="${item.id}">Verwijder</button>` : ''}</div></div>`;
+  }).join('')}</div></div>`).join('') || `<p>${range === 'next' ? 'Er staat niets gepland. Kies clips bij het tabblad Clips.' : 'Nog niets gepost.'}</p>`;
 }
 
 function bars(target, rows) {
   const max = Math.max(...rows.map((r) => r[1]), 1);
-  $(target).innerHTML = rows.map(([label, value, n]) => `<div class="bar" data-tip="${esc(label)}\n${num(value)} views gemiddeld\n${n} posts"><span>${esc(label)}</span><div><i style="display:block;width:${(100 * value) / max}%"></i></div><b>${num(value)}</b></div>`).join('') || '<p class="muted">Nog geen cijfers.</p>';
+  $(target).innerHTML = rows.map(([label, value, n]) => `<div class="bar" data-tip="${esc(label)}\n${num(value)} views gemiddeld\n${n} posts"><span>${esc(label)}</span><div><i style="width:${(100 * value) / max}%"></i></div><b>${num(value)}</b></div>`).join('') || '<p class="muted">Nog geen cijfers.</p>';
 }
 
 function statistics() {
@@ -131,7 +181,7 @@ function statistics() {
   $('#daily').innerHTML = days.length ? `<div class="columns">${days.map(([d, list]) => {
     const per = PLATFORMS.map(([k, l]) => [k, l, sum(list.filter((p) => p.platform === k), 'views')]);
     const tip = `${d}\n${per.map(([, l, v]) => `${l}: ${num(v)}`).join('\n')}`;
-    return `<div class="col" data-tip="${tip}"><em>${num(sum(list, 'views'))}</em>${per.filter((x) => x[2]).map(([k, , v]) => `<u style="height:${(160 * v) / max}px;background:var(--${k})"></u>`).join('')}<span>${d}</span></div>`;
+    return `<div class="col" data-tip="${tip}"><em>${num(sum(list, 'views'))}</em>${per.filter((x) => x[2]).map(([k, , v]) => `<u style="height:${(185 * v) / max}px;background:var(--${k})"></u>`).join('')}<span>${d}</span></div>`;
   }).join('')}</div>` : '<p class="muted">Nog geen cijfers.</p>';
 
   bars('#bySlot', average((p) => (S.settings.slots.includes(time(p.at)) ? time(p.at) : null)).sort((a, b) => S.settings.slots.indexOf(a[0]) - S.settings.slots.indexOf(b[0])));
@@ -149,37 +199,53 @@ function statistics() {
     `<tr><td>${esc(c.name)}</td><td>${day(c.at)}</td>${PLATFORMS.map(([k]) => `<td>${num(c.per[k])}</td>`).join('')}<td>${num(c.likes)}</td><td><b>${num(c.total)}</b></td></tr>`).join('')}</table></div>`;
 }
 
-function pending() {
+function pending(force) {
   const box = $('#pending');
-  if (box.querySelector('details[open]')) return; // niet overschrijven tijdens aanpassen
-  box.innerHTML = S.unplanned.length ? `<p class="muted" style="margin:14px 0 0">Nog niet ingepland (${S.unplanned.length}) <button data-all>Plan ze allemaal in</button></p>` + S.unplanned.slice(0, 12).map((c, i) =>
-    `<div class="clip" data-i="${i}"><b>${esc(c.name)}</b><button class="primary" data-plan="${i}">Inplannen</button>
-     <details><summary class="muted">Titel, tekst en tijdstip aanpassen</summary><div>
-       <label>YouTube-titel<input name="title" maxlength="100" value="${esc(c.title)}"></label>
-       <label>Beschrijving<textarea name="caption" rows="5">${esc(c.caption)}</textarea></label>
-       <label>Tijdstip (leeg = volgende vrije plek)<input type="datetime-local" name="slot"></label>
-     </div></details></div>`).join('') : '';
+  if (!force && box.querySelector('.edit:not([hidden])')) return; // niet overschrijven tijdens aanpassen
+  const query = $('#search').value.trim().toLowerCase();
+  const list = S.unplanned.filter((c) => c.name.toLowerCase().includes(query));
+  $('#planAll').hidden = !S.unplanned.length;
+  box.innerHTML = paginate('clips', list, '#pendingPager', 'clips').map((c) => {
+    const [speaker, title] = split(c.name);
+    return `<div class="clip" data-name="${esc(c.name)}"><div><h3>${esc(title)}</h3><span>${esc(speaker)}</span></div>
+      <button data-edit aria-expanded="false">Aanpassen</button><button class="primary" data-plan>Inplannen</button>
+      <div class="edit" hidden>
+        <label>YouTube-titel<input name="title" maxlength="100" value="${esc(c.title)}"></label>
+        <label>Beschrijving<textarea name="caption" rows="6">${esc(c.caption)}</textarea></label>
+        <label>Tijdstip (leeg = eerste vrije plek)<input type="datetime-local" name="slot"></label>
+      </div></div>`;
+  }).join('') || `<p>${query ? 'Geen clip gevonden met die zoekterm.' : 'Alles is ingepland. Sleep hierboven nieuwe clips in het vak.'}</p>`;
 }
 
-function render() {
+function showTab() {
+  const wanted = location.hash.slice(1);
+  const tab = document.querySelector(`[data-tab="${CSS.escape(wanted)}"]`) ? wanted : 'overzicht';
+  for (const s of document.querySelectorAll('[data-tab]')) s.hidden = s.dataset.tab !== tab;
+  for (const a of document.querySelectorAll('#tabs a')) a.hash === `#${tab}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+}
+
+function render(force) {
   $('#auto').checked = S.settings.autoPost;
   $('#synced').textContent = S.sync.last ? `bijgewerkt ${day(S.sync.last)} ${time(S.sync.last)}` : '';
   $('#next').textContent = `${day(S.nextSlot)} ${time(S.nextSlot)}`;
   const missing = [!S.settings.buffer && 'Buffer-sleutel (TikTok en Instagram)', !S.settings.youtube && 'YouTube-koppeling'].filter(Boolean);
   $('#notice').textContent = missing.length ? `Nog te doen in Instellingen: ${missing.join(' en ')}.`
     : !S.settings.autoPost ? 'Automatisch posten staat uit: clips komen in de wachtrij maar worden nog niet verstuurd.' : '';
+  $('#clipCount').textContent = S.unplanned.length || '';
   if (!document.activeElement?.dataset.followers) cards();
-  pending(); renderTimeline(); statistics();
-  $('#log').innerHTML = S.log.map((l) => `<p class="${l.level}">${day(l.at)} ${time(l.at)} · ${esc(l.message)}</p>`).join('') || '<p class="muted">Nog leeg.</p>';
+  nextUp(); pending(force); renderTimeline(); statistics();
+  $('#log').innerHTML = S.log.map((l) => `<p class="${l.level}">${day(l.at)} ${time(l.at)} · ${esc(l.message === 'fetch failed' ? 'Geen internet, wordt later opnieuw geprobeerd' : l.message)}</p>`).join('') || '<p class="muted">Nog leeg.</p>';
   $('#okBuffer').textContent = S.settings.buffer ? '✓ ingesteld' : '';
   $('#okGoogle').textContent = S.settings.youtube ? '✓ gekoppeld' : S.settings.googleClient ? '✓ ingesteld' : '';
   $('#okInsta').textContent = S.settings.instagram ? '✓ ingesteld' : '';
   $('#okPhone').textContent = S.settings.phone ? '✓ ingesteld' : '';
   $('#connectYt').hidden = !S.settings.googleClient;
-  $('#redirectHelp').textContent = `Google Cloud: OAuth-client type "Desktop app". Zet de app op "In production", anders verloopt de koppeling na 7 dagen.`;
 }
 
-const load = async () => { S = window.nswLoad ? await window.nswLoad() : await api('/api/state'); render(); };
+const load = async (force) => {
+  try { S = REMOTE ? await window.nswLoad() : await api('/api/state'); } catch (e) { toast(e.message); return; }
+  render(force === true);
+};
 
 async function upload(files) {
   for (const file of files) {
@@ -187,10 +253,10 @@ async function upload(files) {
     try {
       const { name } = await api(`/api/upload?name=${encodeURIComponent(file.name)}`, file, true);
       await api('/api/enqueue', { name });
-    } catch (e) { alert(`${file.name}: ${e.message}`); }
+    } catch (e) { toast(`${file.name}: ${e.message}`); }
   }
   $('.drop-zone strong').textContent = 'Sleep hier je afgewerkte clips';
-  load();
+  load(true);
 }
 
 const zone = $('.drop-zone');
@@ -205,21 +271,34 @@ zone.ondrop = (e) => { zone.classList.remove('over'); upload([...e.dataTransfer.
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.plan) {
-    const row = b.closest('.clip');
+  const row = b.closest('.clip');
+  if ('plan' in b.dataset) {
     const slot = row.querySelector('[name=slot]').value;
     b.disabled = true;
-    act(api('/api/enqueue', { name: S.unplanned[b.dataset.plan].name, title: row.querySelector('[name=title]').value, caption: row.querySelector('[name=caption]').value, slot: slot ? new Date(slot).toISOString() : null }));
+    act(api('/api/enqueue', { name: row.dataset.name, title: row.querySelector('[name=title]').value, caption: row.querySelector('[name=caption]').value, slot: slot ? new Date(slot).toISOString() : null }));
+  } else if ('edit' in b.dataset) {
+    const box = row.querySelector('.edit');
+    box.hidden = !box.hidden;
+    b.setAttribute('aria-expanded', !box.hidden);
+    b.textContent = box.hidden ? 'Aanpassen' : 'Sluiten';
+  } else if (b.dataset.page) {
+    const [key, n] = b.dataset.page.split(':');
+    page[key] = Number(n);
+    if (key === 'clips') pending(true); else renderTimeline();
+    const block = $(key === 'clips' ? '#pending' : '#timeline').closest('.block');
+    window.scrollTo({ top: block.getBoundingClientRect().top + scrollY - ($('.topbar').offsetHeight + 12) });
+    $(`${key === 'clips' ? '#pendingPager' : '#timelinePager'} [aria-current]`)?.focus({ preventScroll: true });
   } else if ('all' in b.dataset) {
     if (!confirm(`${S.unplanned.length} clips inplannen op de volgende vrije plekken?`)) return;
     b.disabled = true;
-    act((async () => { for (const c of S.unplanned) await api('/api/enqueue', { name: c.name }); })());
+    act((async () => { for (const c of [...S.unplanned]) await api('/api/enqueue', { name: c.name }); })()).then(() => { b.disabled = false; });
   } else if (b.dataset.remove) {
     if (confirm('Uit de wachtrij halen? De film gaat terug naar afgewerkt.')) act(api('/api/remove', { id: b.dataset.remove }));
   } else if (b.dataset.retry) act(api('/api/retry', { id: b.dataset.retry }));
   else if (b.dataset.r) {
     range = b.dataset.r;
-    for (const t of $('#range').children) t.classList.toggle('on', t === b);
+    page.days = 1;
+    for (const t of $('#range').children) { t.classList.toggle('on', t === b); t.setAttribute('aria-pressed', t === b); }
     renderTimeline();
   }
 });
@@ -234,6 +313,9 @@ document.addEventListener('mousemove', (e) => {
   if (t) { tip.textContent = t.dataset.tip; tip.style.left = `${Math.min(e.clientX + 14, innerWidth - 180)}px`; tip.style.top = `${e.clientY + 14}px`; }
 });
 
+$('#search').oninput = () => { page.clips = 1; pending(true); };
+window.addEventListener('hashchange', () => { showTab(); scrollTo(0, Math.min(scrollY, $('.topbar').offsetTop)); });
+
 $('#auto').onchange = (e) => {
   if (e.target.checked && !confirm('Automatisch posten aanzetten? Alles in de wachtrij wordt naar Buffer en YouTube gestuurd.')) { e.target.checked = false; return; }
   act(api('/api/settings', { autoPost: e.target.checked }));
@@ -245,5 +327,6 @@ $('#settings form').onsubmit = (e) => {
   e.target.reset();
 };
 
+showTab();
 load();
 setInterval(() => { if (!$('#settings').open) load(); }, 30_000);
